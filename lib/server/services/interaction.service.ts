@@ -131,13 +131,18 @@ export async function syncPendingDealInteractions(dealId: string) {
     .reverse();
 
   let synced = 0;
+  let pending = 0;
   let failed = 0;
   const errors: Array<{ interactionId: string; error: string }> = [];
 
   for (const interaction of interactions) {
     try {
-      await retainInteractionMemory(deal, interaction);
-      synced += 1;
+      const retainResult = await retainInteractionMemory(deal, interaction);
+      if (retainResult.syncStatus === "pending") {
+        pending += 1;
+      } else if (retainResult.syncStatus === "synced") {
+        synced += 1;
+      }
     } catch (err) {
       failed += 1;
       errors.push({
@@ -151,6 +156,7 @@ export async function syncPendingDealInteractions(dealId: string) {
     dealId,
     attempted: interactions.length,
     synced,
+    pending,
     failed,
     errors,
   };

@@ -198,6 +198,10 @@ DATABASE_URL=./data/dealpulse.db
 LLM_API_KEY=
 LLM_BASE_URL=
 LLM_MODEL=
+
+# Optional API/browser access token. Production fails closed if unset.
+DEALPULSE_ACCESS_TOKEN=
+DEALPULSE_SESSION_TTL_SECONDS=28800
 ```
 
 > **Security:** `.env.local` and `data/*.db*` are excluded by `.gitignore`. Never commit API keys or expose credentials via `NEXT_PUBLIC_*`.

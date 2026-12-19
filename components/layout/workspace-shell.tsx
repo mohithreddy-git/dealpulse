@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Activity,
   Brain,
   Briefcase,
   LayoutDashboard,
+  LogOut,
   Menu,
   MessageSquarePlus,
   Settings,
@@ -48,7 +49,20 @@ export function WorkspaceShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function logout() {
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      setLoggingOut(false);
+      router.replace("/login");
+      router.refresh();
+    }
+  }
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -164,6 +178,15 @@ export function WorkspaceShell({
 
           <div className="flex items-center gap-2 shrink-0">
             {actions}
+            <button
+              type="button"
+              onClick={() => void logout()}
+              disabled={loggingOut}
+              className="inline-flex items-center gap-1.5 border border-[#DDE0D7] bg-white px-2.5 py-1.5 text-xs font-medium rounded-xs hover:bg-[#EAECE5] disabled:opacity-55"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Logout</span>
+            </button>
             <Link
               href="/interactions"
               className="inline-flex items-center gap-1.5 border border-[#171916] bg-[#C7F36B] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#171916] rounded-xs hover:bg-[#b8e858] transition-colors whitespace-nowrap"

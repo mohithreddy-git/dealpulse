@@ -19,6 +19,10 @@ const envSchema = z.object({
     emptyToUndefined,
     z.string().min(1).optional(),
   ),
+  DEALPULSE_SESSION_TTL_SECONDS: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(60).max(604800).default(28800),
+  ),
 });
 
 export type ServerEnv = z.infer<typeof envSchema>;
