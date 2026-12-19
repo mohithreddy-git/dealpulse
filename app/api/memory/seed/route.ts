@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireApiAuth } from "@/lib/server/auth/guard";
 import { seedDemoScenarios } from "@/data/seed-deals";
 import { handleApiError } from "@/lib/utils/api-error";
 
 export async function POST(request: NextRequest) {
+  const denied = requireApiAuth(request);
+  if (denied) return denied;
   try {
     let syncToHindsight = true;
     try {

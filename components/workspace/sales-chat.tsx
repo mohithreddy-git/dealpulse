@@ -45,6 +45,8 @@ interface ComparisonOutput {
     fact: string;
     presentInStateless: boolean;
     presentInMemory: boolean;
+    statelessStatus?: "complete" | "partial" | "contradictory" | "missing";
+    memoryStatus?: "complete" | "partial" | "contradictory" | "missing";
   }>;
 }
 
@@ -227,14 +229,42 @@ export function SalesChat({
                           Stateless:{" "}
                           <strong
                             className={
-                              row.presentInStateless ? "text-[#1D6644]" : "text-[#A13730]"
+                              row.statelessStatus === "complete" || row.presentInStateless
+                                ? "text-[#1D6644]"
+                                : row.statelessStatus === "partial"
+                                  ? "text-[#7E4F0E]"
+                                  : "text-[#A13730]"
                             }
                           >
-                            {row.presentInStateless ? "Hit" : "Missed"}
+                            {row.statelessStatus === "complete"
+                              ? "Complete"
+                              : row.statelessStatus === "partial"
+                                ? "Partial"
+                                : row.statelessStatus === "contradictory"
+                                  ? "Contradictory"
+                                  : row.presentInStateless
+                                    ? "Hit"
+                                    : "Missed"}
                           </strong>{" "}
                           • Hindsight:{" "}
-                          <strong className="text-[#1D6644]">
-                            {row.presentInMemory ? "Grounded" : "Cited"}
+                          <strong
+                            className={
+                              row.memoryStatus === "complete" || row.presentInMemory
+                                ? "text-[#1D6644]"
+                                : row.memoryStatus === "partial"
+                                  ? "text-[#7E4F0E]"
+                                  : "text-[#A13730]"
+                            }
+                          >
+                            {row.memoryStatus === "complete"
+                              ? "Complete"
+                              : row.memoryStatus === "partial"
+                                ? "Partial"
+                                : row.memoryStatus === "contradictory"
+                                  ? "Contradictory"
+                                  : row.presentInMemory
+                                    ? "Grounded"
+                                    : "Missed"}
                           </strong>
                         </span>
                       </li>

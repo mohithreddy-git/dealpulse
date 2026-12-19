@@ -79,4 +79,5 @@ export const intelligenceToolSchema = z.object({
 export const chatRequestSchema = z.object({
   dealId: z.string().trim().min(1, "Deal ID is required"),
   message: z.string().trim().min(2, "Please enter a question or prompt").max(4000),
+  clientRequestId: z.string().trim().min(1).max(128).optional(),
 });

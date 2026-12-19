@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireApiAuth } from "@/lib/server/auth/guard";
 import {
   getDealWorkspaceData,
   updateDealDetails,
@@ -7,9 +8,11 @@ import { updateDealSchema } from "@/lib/server/validation/schemas";
 import { handleApiError } from "@/lib/utils/api-error";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const denied = requireApiAuth(request);
+  if (denied) return denied;
   try {
     const { id } = await context.params;
     const workspace = getDealWorkspaceData(id);
@@ -26,6 +29,8 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  const denied = requireApiAuth(request);
+  if (denied) return denied;
   try {
     const { id } = await context.params;
     const body = await request.json();

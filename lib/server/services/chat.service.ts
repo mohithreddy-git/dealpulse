@@ -1,5 +1,8 @@
 import "server-only";
-import { HindsightServiceError } from "@/lib/server/hindsight/errors";
+import {
+  HindsightServiceError,
+  sanitizeErrorMessage,
+} from "@/lib/server/hindsight/errors";
 import { recallDealMemories } from "@/lib/server/hindsight/recall";
 import { formatDealContextSummary } from "@/lib/server/llm/prompts";
 import {
@@ -7,8 +10,10 @@ import {
   getSalesIntelligenceProvider,
 } from "@/lib/server/llm/provider";
 import {
+  findChatMessageByClientRequestId,
   listChatMessagesForDeal,
   saveChatMessage,
+  updateChatMessageStatus,
 } from "@/lib/server/repositories/chat.repository";
 import { getDealById } from "@/lib/server/repositories/deals.repository";
 import { listInteractionsForDeal } from "@/lib/server/repositories/interactions.repository";
@@ -22,6 +27,7 @@ export function getDealChatHistory(dealId: string) {
 export async function processSalesChatTurn(params: {
   dealId: string;
   message: string;
+  clientRequestId?: string;
 }) {
   const deal = getDealById(params.dealId);
   if (!deal) {
@@ -32,49 +38,70 @@ export async function processSalesChatTurn(params: {
   const latestInteraction = interactions[0] ?? null;
   const dealContext = formatDealContextSummary(deal, latestInteraction);
 
-  // Persist the user's question in SQLite chat history (never retained as a Hindsight deal fact!)
-  const userMessage = saveChatMessage({
-    dealId: deal.id,
-    role: "user",
-    content: params.message,
-  });
+  // Deduplicate retries using optional clientRequestId so retrying a failed turn
+  // never creates duplicate user messages in SQLite chat history.
+  const existingUserMessage = params.clientRequestId
+    ? findChatMessageByClientRequestId(deal.id, params.clientRequestId)
+    : null;
 
-  // Step 1: Recall relevant historical context from this deal's Hindsight bank
-  const recallResult = await recallDealMemories(deal, params.message, {
-    budget: "mid",
-    maxTokens: 2048,
-  });
+  const userMessage = existingUserMessage
+    ? (updateChatMessageStatus(existingUserMessage.id, {
+        status: "processing",
+        errorMessage: null,
+      }) ?? existingUserMessage)
+    : saveChatMessage({
+        dealId: deal.id,
+        role: "user",
+        content: params.message,
+        status: "processing",
+        clientRequestId: params.clientRequestId ?? null,
+      });
 
-  // Step 2: Generate a memory-grounded recommendation using Hindsight reflect (or configured external LLM)
-  const recalledTexts = recallResult.memories.map((m) => m.text);
-  const provider = getSalesIntelligenceProvider();
-
+  let recallResult;
   let generated;
   try {
-    generated = await provider.generate({
-      deal,
-      message: params.message,
-      dealContext,
-      recalledMemories: recalledTexts,
+    // Step 1: Recall relevant historical context from this deal's Hindsight bank
+    recallResult = await recallDealMemories(deal, params.message, {
+      budget: "mid",
+      maxTokens: 2048,
     });
-  } catch (err) {
-    // Only fall back to external LLM if Hindsight reflect requires an external LLM provider
-    // AND the server explicitly has LLM_API_KEY configured.
-    const fallback = getFallbackExternalLlmProvider();
-    if (
-      err instanceof HindsightServiceError &&
-      err.code === "LLM_PROVIDER_REQUIRED" &&
-      fallback
-    ) {
-      generated = await fallback.generate({
+
+    // Step 2: Generate a memory-grounded recommendation using Hindsight reflect (or configured external LLM)
+    const recalledTexts = recallResult.memories.map((m) => m.text);
+    const provider = getSalesIntelligenceProvider();
+
+    try {
+      generated = await provider.generate({
         deal,
         message: params.message,
         dealContext,
         recalledMemories: recalledTexts,
       });
-    } else {
-      throw err;
+    } catch (err) {
+      // Only fall back to external LLM if Hindsight reflect requires an external LLM provider
+      // AND the server explicitly has LLM_API_KEY configured.
+      const fallback = getFallbackExternalLlmProvider();
+      if (
+        err instanceof HindsightServiceError &&
+        err.code === "LLM_PROVIDER_REQUIRED" &&
+        fallback
+      ) {
+        generated = await fallback.generate({
+          deal,
+          message: params.message,
+          dealContext,
+          recalledMemories: recalledTexts,
+        });
+      } else {
+        throw err;
+      }
     }
+  } catch (err) {
+    updateChatMessageStatus(userMessage.id, {
+      status: "failed",
+      errorMessage: sanitizeErrorMessage(err),
+    });
+    throw err;
   }
 
   const memoryEvidence: RecalledMemoryItem[] =
@@ -101,7 +128,14 @@ export async function processSalesChatTurn(params: {
     recallOperationId: recallResult.operationId,
     reflectOperationId: generated.reflectOperationId,
     providerName: generated.providerName,
+    status: "completed",
   });
+
+  const completedUserMessage =
+    updateChatMessageStatus(userMessage.id, {
+      status: "completed",
+      errorMessage: null,
+    }) ?? userMessage;
 
   saveRecommendation({
     dealId: deal.id,
@@ -115,7 +149,7 @@ export async function processSalesChatTurn(params: {
 
   return {
     deal,
-    userMessage,
+    userMessage: completedUserMessage,
     assistantMessage,
     memoryEvidence,
     entities: recallResult.entities as RecalledEntity[],

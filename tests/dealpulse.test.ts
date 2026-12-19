@@ -20,9 +20,12 @@ import { HindsightServiceError, sanitizeErrorMessage } from "@/lib/server/hindsi
 import { recallDealMemories } from "@/lib/server/hindsight/recall";
 import { retainInteractionMemory } from "@/lib/server/hindsight/retain";
 import {
+  evaluateFactCoverage,
   runBeforeAfterComparison,
   runSalesIntelligenceTool,
+  textCoversFact,
 } from "@/lib/server/orchestration/dealpulse-agent";
+import { listChatMessagesForDeal } from "@/lib/server/repositories/chat.repository";
 import { deriveDealBankId } from "@/lib/server/repositories/activity.repository";
 import {
   createDeal,
@@ -205,6 +208,7 @@ beforeEach(() => {
   process.env.DEALPULSE_DB_PATH = ":memory:";
   delete process.env.HINDSIGHT_API_KEY;
   delete process.env.LLM_API_KEY;
+  delete process.env.DEALPULSE_ACCESS_TOKEN;
   setHindsightClientForTests(undefined);
   resetDbForTests();
 });
@@ -567,5 +571,195 @@ describe("Hindsight retain, recall, chat orchestration, isolation, and error han
     expect(listRes.status).toBe(200);
     const listJson = await listRes.json();
     expect(listJson.deals.length).toBe(1);
+  });
+});
+
+describe("Audit regression tests (DP-01 through DP-05, DP-08)", () => {
+  it("DP-01: rejects nonexistent and cross-deal interaction IDs without falling back", async () => {
+    const { client } = createMockHindsight();
+    process.env.HINDSIGHT_API_KEY = "hs_test_dummy_key";
+    setHindsightClientForTests(client);
+
+    await seedDemoScenarios({ syncToHindsight: true });
+
+    const missingRes = await comparePost(
+      new NextRequest("http://localhost/api/intelligence/compare", {
+        method: "POST",
+        body: JSON.stringify({
+          dealId: "deal-helios-grid",
+          interactionId: "int-does-not-exist",
+        }),
+      }),
+    );
+    expect(missingRes.status).toBe(404);
+    const missingJson = await missingRes.json();
+    expect(missingJson.code).toBe("INTERACTION_NOT_FOUND");
+
+    const crossDealRes = await comparePost(
+      new NextRequest("http://localhost/api/intelligence/compare", {
+        method: "POST",
+        body: JSON.stringify({
+          dealId: "deal-helios-grid",
+          interactionId: "int-vanguard-01-discovery",
+        }),
+      }),
+    );
+    expect(crossDealRes.status).toBe(400);
+    const crossDealJson = await crossDealRes.json();
+    expect(crossDealJson.code).toBe("INTERACTION_DEAL_MISMATCH");
+
+    // Default behavior preserved when interactionId is omitted
+    const defaultRes = await comparePost(
+      new NextRequest("http://localhost/api/intelligence/compare", {
+        method: "POST",
+        body: JSON.stringify({ dealId: "deal-helios-grid" }),
+      }),
+    );
+    expect(defaultRes.status).toBe(200);
+  });
+
+  it("DP-02 / DP-08: distinguishes complete, partial, contradictory, negated, and mismatched numbers", () => {
+    const budgetFact =
+      "Board-approved annual budget is capped at $165,000 for 40 analyst seats with SOC 2 Type II required.";
+
+    const completeResp =
+      "Respect the board-approved annual budget capped at $165,000 for 40 analyst seats and include SOC 2 Type II documentation.";
+    expect(evaluateFactCoverage(completeResp, budgetFact).status).toBe("complete");
+    expect(textCoversFact(completeResp, budgetFact)).toBe(true);
+
+    const partialResp = "The team needs analyst seats and board approval.";
+    expect(evaluateFactCoverage(partialResp, budgetFact).status).toBe("partial");
+    expect(textCoversFact(partialResp, budgetFact)).toBe(false);
+
+    const wrongAmountResp =
+      "Propose an annual budget of $225,000 for 40 analyst seats with SOC 2 Type II.";
+    expect(evaluateFactCoverage(wrongAmountResp, budgetFact).status).toBe("contradictory");
+    expect(textCoversFact(wrongAmountResp, budgetFact)).toBe(false);
+
+    const negatedFact = "CISO requires SOC 2 Type II compliance before legal review.";
+    const negatedResp = "SOC 2 Type II is not required before legal review.";
+    expect(evaluateFactCoverage(negatedResp, negatedFact).status).toBe("contradictory");
+    expect(textCoversFact(negatedResp, negatedFact)).toBe(false);
+
+    const missingResp = "Send a standard introduction email next week.";
+    expect(evaluateFactCoverage(missingResp, budgetFact).status).toBe("missing");
+    expect(textCoversFact(missingResp, budgetFact)).toBe(false);
+  });
+
+  it("DP-03: marks failed chat user messages and deduplicates retries via clientRequestId", async () => {
+    const { client } = createMockHindsight({ failReflect: true });
+    process.env.HINDSIGHT_API_KEY = "hs_test_dummy_key";
+    setHindsightClientForTests(client);
+
+    await seedDemoScenarios({ syncToHindsight: true });
+
+    const reqId = "req-retry-001";
+    const failRes = await chatPost(
+      new NextRequest("http://localhost/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          dealId: "deal-helios-grid",
+          message: "What objections came up?",
+          clientRequestId: reqId,
+        }),
+      }),
+    );
+    expect(failRes.status).toBe(400);
+
+    const afterFail = listChatMessagesForDeal("deal-helios-grid");
+    expect(afterFail).toHaveLength(1);
+    expect(afterFail[0].role).toBe("user");
+    expect(afterFail[0].status).toBe("failed");
+    expect(afterFail[0].errorMessage).toBeTruthy();
+
+    // Retry with a healthy mock client and the same clientRequestId
+    const healthy = createMockHindsight();
+    setHindsightClientForTests(healthy.client);
+    await seedDemoScenarios({ syncToHindsight: true });
+
+    const okRes = await chatPost(
+      new NextRequest("http://localhost/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          dealId: "deal-helios-grid",
+          message: "What objections came up?",
+          clientRequestId: reqId,
+        }),
+      }),
+    );
+    expect(okRes.status).toBe(200);
+
+    const afterRetry = listChatMessagesForDeal("deal-helios-grid");
+    const userMessages = afterRetry.filter((m) => m.role === "user");
+    const assistantMessages = afterRetry.filter((m) => m.role === "assistant");
+    expect(userMessages).toHaveLength(1);
+    expect(userMessages[0].status).toBe("completed");
+    expect(assistantMessages).toHaveLength(1);
+  });
+
+  it("DP-04: marks async Hindsight retain as pending instead of prematurely synced", async () => {
+    const { client } = createMockHindsight();
+    client.retain = vi.fn(async (bankId: string) => ({
+      success: true,
+      bank_id: bankId,
+      items_count: 1,
+      async: true,
+      operation_id: "hs-async-op-123",
+    })) as unknown as HindsightClientLike["retain"];
+
+    process.env.HINDSIGHT_API_KEY = "hs_test_dummy_key";
+    setHindsightClientForTests(client);
+
+    const deal = createDeal({
+      id: "deal-async-test",
+      name: "Async Test Deal",
+      company: "Async Corp",
+      value: 50000,
+      primaryContactName: "Jordan",
+    });
+    const interaction = createInteraction({
+      dealId: deal.id,
+      contactName: "Jordan",
+      interactionType: "discovery_call",
+      interactionDate: "2026-12-18",
+      meetingNotes: "Discussed Q1 rollout and async memory retention behavior.",
+    });
+
+    const res = await retainInteractionMemory(deal, interaction);
+    expect(res.async).toBe(true);
+    expect(res.syncStatus).toBe("pending");
+    expect(res.hindsightOperationId).toBe("hs-async-op-123");
+
+    const updated = getInteractionById(interaction.id);
+    expect(updated?.memorySyncStatus).toBe("pending");
+    expect(updated?.syncedAt).toBeNull();
+
+    const ops = listMemoryOperations({ dealId: deal.id });
+    const retainOp = ops.find((o) => o.operationType === "retain");
+    expect(retainOp?.status).toBe("pending");
+  });
+
+  it("DP-05: enforces DEALPULSE_ACCESS_TOKEN when set while keeping /api/health open", async () => {
+    process.env.DEALPULSE_ACCESS_TOKEN = "dp-test-secret-token";
+
+    const healthRes = await healthGet();
+    expect(healthRes.status).toBe(200);
+
+    const unauthRes = await dealsGet(new NextRequest("http://localhost/api/deals"));
+    expect(unauthRes.status).toBe(401);
+
+    const wrongRes = await dealsGet(
+      new NextRequest("http://localhost/api/deals", {
+        headers: { Authorization: "Bearer wrong-token" },
+      }),
+    );
+    expect(wrongRes.status).toBe(401);
+
+    const authRes = await dealsGet(
+      new NextRequest("http://localhost/api/deals", {
+        headers: { Authorization: "Bearer dp-test-secret-token" },
+      }),
+    );
+    expect(authRes.status).toBe(200);
   });
 });

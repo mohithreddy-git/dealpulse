@@ -225,12 +225,18 @@ export function ChatWorkspace({
       }
 
       const retained = Boolean(data.hindsight?.retained);
+      const accepted = Boolean(data.hindsight?.accepted);
       await refreshDealInspector(payload.dealId);
 
       if (retained) {
         setStatusNotice({
           kind: "success",
           text: `Saved interaction and confirmed Hindsight retention in ${data.hindsight.bankId}.`,
+        });
+      } else if (accepted) {
+        setStatusNotice({
+          kind: "warning",
+          text: `Saved interaction and queued async Hindsight retention in ${data.hindsight.bankId}. Indexing is still pending.`,
         });
       } else {
         setStatusNotice({
@@ -240,7 +246,7 @@ export function ChatWorkspace({
           }. Your notes were preserved for retry.`,
         });
       }
-      return { retained };
+      return { retained: retained || accepted };
     } catch (err) {
       setStatusNotice({
         kind: "error",
@@ -461,6 +467,7 @@ export function ChatWorkspace({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-7">
             <SalesChat
+              key={currentDeal?.id ?? "none"}
               deal={currentDeal}
               interactions={interactions}
               messages={messages}

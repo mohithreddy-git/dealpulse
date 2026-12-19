@@ -1,7 +1,11 @@
 import "server-only";
 import crypto from "node:crypto";
 import { getDb } from "@/lib/server/db/sqlite";
-import type { ChatMessageRecord, RecalledMemoryItem } from "@/types/memory";
+import type {
+  ChatMessageRecord,
+  ChatMessageStatus,
+  RecalledMemoryItem,
+} from "@/types/memory";
 
 function mapChatRow(row: Record<string, unknown>): ChatMessageRecord {
   let evidence: RecalledMemoryItem[] = [];
@@ -25,6 +29,9 @@ function mapChatRow(row: Record<string, unknown>): ChatMessageRecord {
       ? String(row.reflect_operation_id)
       : null,
     providerName: row.provider_name ? String(row.provider_name) : null,
+    status: (row.status ? String(row.status) : "completed") as ChatMessageStatus,
+    errorMessage: row.error_message ? String(row.error_message) : null,
+    clientRequestId: row.client_request_id ? String(row.client_request_id) : null,
     createdAt: String(row.created_at),
   };
 }
@@ -42,6 +49,36 @@ export function listChatMessagesForDeal(
   return rows.map(mapChatRow);
 }
 
+export function findChatMessageByClientRequestId(
+  dealId: string,
+  clientRequestId: string,
+): ChatMessageRecord | null {
+  const db = getDb();
+  const row = db
+    .prepare(
+      "SELECT * FROM chat_messages WHERE deal_id = ? AND role = 'user' AND client_request_id = ? ORDER BY created_at DESC LIMIT 1",
+    )
+    .get(dealId, clientRequestId) as Record<string, unknown> | undefined;
+  return row ? mapChatRow(row) : null;
+}
+
+export function updateChatMessageStatus(
+  messageId: string,
+  update: {
+    status: ChatMessageStatus;
+    errorMessage?: string | null;
+  },
+): ChatMessageRecord | null {
+  const db = getDb();
+  db.prepare(
+    "UPDATE chat_messages SET status = ?, error_message = ? WHERE id = ?",
+  ).run(update.status, update.errorMessage ?? null, messageId);
+  const row = db
+    .prepare("SELECT * FROM chat_messages WHERE id = ?")
+    .get(messageId) as Record<string, unknown> | undefined;
+  return row ? mapChatRow(row) : null;
+}
+
 export function saveChatMessage(input: {
   dealId: string;
   role: "user" | "assistant";
@@ -50,6 +87,9 @@ export function saveChatMessage(input: {
   recallOperationId?: string | null;
   reflectOperationId?: string | null;
   providerName?: string | null;
+  status?: ChatMessageStatus;
+  errorMessage?: string | null;
+  clientRequestId?: string | null;
 }): ChatMessageRecord {
   const db = getDb();
   const id = `msg-${crypto.randomUUID().slice(0, 10)}`;
@@ -59,8 +99,9 @@ export function saveChatMessage(input: {
     `
     INSERT INTO chat_messages (
       id, deal_id, role, content, recalled_evidence,
-      recall_operation_id, reflect_operation_id, provider_name, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      recall_operation_id, reflect_operation_id, provider_name,
+      status, error_message, client_request_id, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     id,
@@ -71,6 +112,9 @@ export function saveChatMessage(input: {
     input.recallOperationId ?? null,
     input.reflectOperationId ?? null,
     input.providerName ?? null,
+    input.status ?? "completed",
+    input.errorMessage ?? null,
+    input.clientRequestId ?? null,
     ts,
   );
 

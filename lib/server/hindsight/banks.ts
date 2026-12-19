@@ -51,9 +51,11 @@ export async function ensureDealBank(deal: Deal): Promise<{
       name: `DealPulse: ${deal.company} — ${deal.name}`,
       reflectMission:
         `You are DealPulse's persistent B2B sales memory analyst for ${deal.company} (${deal.name}). ` +
-        `Ground every briefing, objection response, and next-best-action strictly in verified interactions from this deal.`,
+        `Ground every briefing, objection response, and next-best-action strictly in verified interactions from this deal. ` +
+        `When newer dated interactions revise earlier facts (such as budget caps, deadlines, stakeholder requirements, or competitors), treat the newest verified fact as current truth and explicitly note superseded historical values instead of presenting outdated terms as current.`,
       retainMission:
-        `Extract buyer objections, budget caps, pricing terms, competitor mentions, security/compliance requirements, stakeholder roles, and explicit sales commitments for ${deal.company}.`,
+        `Extract buyer objections, budget caps, pricing terms, competitor mentions, security/compliance requirements, stakeholder roles, deadlines, and explicit sales commitments for ${deal.company}. ` +
+        `Preserve interaction dates and clearly indicate when a fact updates, replaces, or supersedes an earlier decision or constraint.`,
       enableObservations: true,
     });
 

@@ -15,6 +15,10 @@ const envSchema = z.object({
   LLM_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   LLM_BASE_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
   LLM_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  DEALPULSE_ACCESS_TOKEN: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1).optional(),
+  ),
 });
 
 export type ServerEnv = z.infer<typeof envSchema>;

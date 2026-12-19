@@ -1,5 +1,6 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
+import { requireApiAuth } from "@/lib/server/auth/guard";
 import {
   getDealChatHistory,
   processSalesChatTurn,
@@ -8,6 +9,8 @@ import { chatRequestSchema } from "@/lib/server/validation/schemas";
 import { handleApiError } from "@/lib/utils/api-error";
 
 export async function GET(request: NextRequest) {
+  const denied = requireApiAuth(request);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(request.url);
     const dealId = searchParams.get("dealId")?.trim();
@@ -22,6 +25,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const denied = requireApiAuth(request);
+  if (denied) return denied;
   try {
     const body = await request.json();
     const parsed = chatRequestSchema.parse(body);
@@ -29,6 +34,7 @@ export async function POST(request: NextRequest) {
     const result = await processSalesChatTurn({
       dealId: parsed.dealId,
       message: parsed.message,
+      clientRequestId: parsed.clientRequestId,
     });
 
     if (!result) {

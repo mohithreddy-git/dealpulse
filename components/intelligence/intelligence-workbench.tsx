@@ -61,6 +61,8 @@ interface ComparisonResponse {
     documentId: string | null;
     presentInStateless: boolean;
     presentInMemory: boolean;
+    statelessStatus?: "complete" | "partial" | "contradictory" | "missing";
+    memoryStatus?: "complete" | "partial" | "contradictory" | "missing";
   }>;
   recommendationId: string;
 }
@@ -484,17 +486,25 @@ export function IntelligenceWorkbench({
                         <tr key={idx}>
                           <td className="py-2.5 px-4 text-[#171916]">{row.fact}</td>
                           <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                            {row.presentInStateless ? (
-                              <span className="text-[#1D6644]">Mentioned</span>
+                            {row.statelessStatus === "complete" || row.presentInStateless ? (
+                              <span className="text-[#1D6644]">Complete</span>
+                            ) : row.statelessStatus === "partial" ? (
+                              <span className="text-[#7E4F0E]">Partial</span>
+                            ) : row.statelessStatus === "contradictory" ? (
+                              <span className="text-[#A13730] font-semibold">Contradictory</span>
                             ) : (
                               <span className="text-[#A13730] font-semibold">Missed</span>
                             )}
                           </td>
                           <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                            {row.presentInMemory ? (
-                              <span className="text-[#1D6644] font-semibold">Grounded</span>
+                            {row.memoryStatus === "complete" || row.presentInMemory ? (
+                              <span className="text-[#1D6644] font-semibold">Complete</span>
+                            ) : row.memoryStatus === "partial" ? (
+                              <span className="text-[#7E4F0E] font-semibold">Partial</span>
+                            ) : row.memoryStatus === "contradictory" ? (
+                              <span className="text-[#A13730] font-semibold">Contradictory</span>
                             ) : (
-                              <span className="text-[#595F56]">Implicit</span>
+                              <span className="text-[#595F56]">Missed</span>
                             )}
                           </td>
                         </tr>

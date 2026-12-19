@@ -65,6 +65,8 @@ export async function retainInteractionMemory(
   bankId: string;
   itemsCount: number;
   hindsightOperationId: string | null;
+  async: boolean;
+  syncStatus: "synced" | "pending";
 }> {
   if (interaction.memorySyncStatus === "synced" && interaction.hindsightDocumentId) {
     return {
@@ -72,6 +74,8 @@ export async function retainInteractionMemory(
       bankId: deal.hindsightBankId,
       itemsCount: 1,
       hindsightOperationId: null,
+      async: false,
+      syncStatus: "synced",
     };
   }
 
@@ -116,20 +120,27 @@ export async function retainInteractionMemory(
       throw new Error("Hindsight retain endpoint did not confirm success.");
     }
 
-    const syncedAt = new Date().toISOString();
+    // In @vectorize-io/hindsight-client, async=true means Hindsight accepted/queued
+    // the job for background extraction — NOT that memories are fully persisted yet.
+    const isAsyncAccepted = result.async === true;
+    const syncStatus: "synced" | "pending" = isAsyncAccepted ? "pending" : "synced";
+    const syncedAt = isAsyncAccepted ? null : new Date().toISOString();
+
     updateInteractionSyncState(interaction.id, {
-      memorySyncStatus: "synced",
+      memorySyncStatus: syncStatus,
       hindsightDocumentId: interaction.id,
       lastSyncError: null,
       syncedAt,
     });
 
     completeMemoryOperation(op.id, {
-      status: "succeeded",
+      status: isAsyncAccepted ? "pending" : "succeeded",
       resultMetadata: {
         bankId: result.bank_id ?? deal.hindsightBankId,
         itemsCount: result.items_count,
-        async: result.async,
+        async: isAsyncAccepted,
+        asyncAccepted: isAsyncAccepted,
+        completed: !isAsyncAccepted,
         hindsightOperationId: result.operation_id ?? null,
         usage: result.usage ?? null,
       },
@@ -137,10 +148,14 @@ export async function retainInteractionMemory(
 
     recordActivityEvent({
       dealId: deal.id,
-      eventType: "memory_retained",
-      title: `Retained ${interaction.interactionType.replace(/_/g, " ")} in Hindsight`,
-      detail: `Bank ${deal.hindsightBankId} • ${result.items_count} item(s) confirmed`,
-      status: "success",
+      eventType: isAsyncAccepted ? "memory_retain_queued" : "memory_retained",
+      title: isAsyncAccepted
+        ? `Queued ${interaction.interactionType.replace(/_/g, " ")} in Hindsight (async)`
+        : `Retained ${interaction.interactionType.replace(/_/g, " ")} in Hindsight`,
+      detail: isAsyncAccepted
+        ? `Bank ${deal.hindsightBankId} • accepted asynchronously (${result.operation_id ?? "no op id"})`
+        : `Bank ${deal.hindsightBankId} • ${result.items_count} item(s) confirmed`,
+      status: isAsyncAccepted ? "info" : "success",
       source: "hindsight",
     });
 
@@ -149,6 +164,8 @@ export async function retainInteractionMemory(
       bankId: result.bank_id ?? deal.hindsightBankId,
       itemsCount: result.items_count,
       hindsightOperationId: result.operation_id ?? null,
+      async: isAsyncAccepted,
+      syncStatus,
     };
   } catch (err) {
     const classified = classifyHindsightError("retain", err);

@@ -124,6 +124,8 @@ export interface HindsightHealthStatus {
   checkedAt: string;
 }
 
+export type ChatMessageStatus = "processing" | "completed" | "failed";
+
 export interface ChatMessageRecord {
   id: string;
   dealId: string;
@@ -133,6 +135,9 @@ export interface ChatMessageRecord {
   recallOperationId: string | null;
   reflectOperationId: string | null;
   providerName: string | null;
+  status?: ChatMessageStatus;
+  errorMessage?: string | null;
+  clientRequestId?: string | null;
   createdAt: string;
 }
 

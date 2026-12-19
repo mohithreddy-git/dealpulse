@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireApiAuth } from "@/lib/server/auth/guard";
 import {
   createDealWithBankVerification,
   listDeals,
@@ -7,6 +8,8 @@ import { createDealSchema } from "@/lib/server/validation/schemas";
 import { handleApiError } from "@/lib/utils/api-error";
 
 export async function GET(request: NextRequest) {
+  const denied = requireApiAuth(request);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(request.url);
     const deals = listDeals({
@@ -21,6 +24,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const denied = requireApiAuth(request);
+  if (denied) return denied;
   try {
     const body = await request.json();
     const parsed = createDealSchema.parse(body);

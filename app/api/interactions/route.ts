@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireApiAuth } from "@/lib/server/auth/guard";
 import {
   getRecentInteractions,
   logAndRetainInteraction,
@@ -7,9 +8,14 @@ import { createInteractionSchema } from "@/lib/server/validation/schemas";
 import { handleApiError } from "@/lib/utils/api-error";
 
 export async function GET(request: NextRequest) {
+  const denied = requireApiAuth(request);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(request.url);
-    const limit = Math.min(Number(searchParams.get("limit") ?? 25) || 25, 100);
+    const rawLimit = Number(searchParams.get("limit") ?? 25);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(Math.trunc(rawLimit) || 25, 100))
+      : 25;
     const interactions = getRecentInteractions(limit);
     return NextResponse.json({ interactions });
   } catch (err) {
@@ -18,6 +24,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const denied = requireApiAuth(request);
+  if (denied) return denied;
   try {
     const body = await request.json();
     const parsed = createInteractionSchema.parse(body);

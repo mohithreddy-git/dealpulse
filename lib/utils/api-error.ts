@@ -6,7 +6,29 @@ import {
   sanitizeErrorMessage,
 } from "@/lib/server/hindsight/errors";
 
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(params: { status: number; code: string; message: string }) {
+    super(sanitizeErrorMessage(params.message));
+    this.name = "ApiRequestError";
+    this.status = params.status;
+    this.code = params.code;
+  }
+}
+
 export function handleApiError(err: unknown) {
+  if (err instanceof ApiRequestError) {
+    return NextResponse.json(
+      {
+        error: err.message,
+        code: err.code,
+      },
+      { status: err.status },
+    );
+  }
+
   if (err instanceof ZodError) {
     return NextResponse.json(
       {

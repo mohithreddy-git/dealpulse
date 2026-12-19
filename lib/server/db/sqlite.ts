@@ -109,6 +109,9 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   recall_operation_id TEXT,
   reflect_operation_id TEXT,
   provider_name TEXT,
+  status TEXT NOT NULL DEFAULT 'completed',
+  error_message TEXT,
+  client_request_id TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -161,10 +164,31 @@ export function getDb(): DatabaseSync {
     db.exec("PRAGMA busy_timeout = 5000;");
   }
   db.exec(SCHEMA_SQL);
+  ensureChatMessageColumns(db);
 
   globalThis.__dealpulseDb = db;
   globalThis.__dealpulseDbPath = targetPath;
   return db;
+}
+
+function ensureChatMessageColumns(db: DatabaseSync): void {
+  const columns = db
+    .prepare("PRAGMA table_info(chat_messages)")
+    .all() as Array<{ name: string }>;
+  const existing = new Set(columns.map((c) => c.name));
+
+  if (!existing.has("status")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN status TEXT NOT NULL DEFAULT 'completed';");
+  }
+  if (!existing.has("error_message")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN error_message TEXT;");
+  }
+  if (!existing.has("client_request_id")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN client_request_id TEXT;");
+  }
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_chat_messages_deal_client_req ON chat_messages(deal_id, client_request_id);",
+  );
 }
 
 export function resetDbForTests(): void {

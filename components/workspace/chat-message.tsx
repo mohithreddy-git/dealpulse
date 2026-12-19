@@ -79,6 +79,12 @@ export function ChatMessage({ message }: { message: ChatMessageRecord }) {
         {message.content}
       </div>
 
+      {isUser && message.status === "failed" && (
+        <p className="font-mono text-[10px] text-[#A13730] border-t border-[#C34B43]/25 pt-1.5">
+          Generation failed{message.errorMessage ? `: ${message.errorMessage}` : "."}
+        </p>
+      )}
+
       {!isUser && message.recalledEvidence.length > 0 && (
         <div className="pt-2 border-t border-[#DDE0D7]">
           <button
